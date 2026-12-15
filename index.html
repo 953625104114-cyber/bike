@@ -1,0 +1,483 @@
+<html>
+<!DOCTYPE html>
+<html>
+<head>
+<title>VR Bike Racing Game</title>
+
+<script src="https://aframe.io/releases/1.4.2/aframe.min.js"></script>
+
+<script>
+
+// BIKE MOVEMENT
+
+AFRAME.registerComponent('bike-control', {
+
+init: function() {
+
+this.lane = 0;
+this.speed = 0.15;
+this.keys = {};
+this.gameOver = false;
+this.score = 0;
+this.spawnTimer = 0;
+
+window.addEventListener('keydown', (e) => {
+
+this.keys[e.key] = true;
+
+if(e.key === 'r' || e.key === 'R') {
+this.restart();
+}
+
+});
+
+window.addEventListener('keyup', (e) => {
+this.keys[e.key] = false;
+});
+
+this.el.sceneEl.addEventListener('restart-game', () => {
+this.restart();
+});
+
+this.el.sceneEl.addEventListener('steer-bike', (e) => {
+
+if(this.gameOver) return;
+
+this.lane += e.detail.direction;
+
+this.lane = Math.max(-1, Math.min(1, this.lane));
+
+});
+
+},
+
+tick: function(time, delta) {
+
+if(this.gameOver) return;
+
+let move = this.speed * delta / 16.67;
+
+if(this.keys['ArrowLeft'] || this.keys['a']) {
+this.lane = Math.max(-1, this.lane - 0.04);
+}
+
+if(this.keys['ArrowRight'] || this.keys['d']) {
+this.lane = Math.min(1, this.lane + 0.04);
+}
+
+// BIKE POSITION
+
+let targetX = this.lane * 2.5;
+
+let p = this.el.object3D.position;
+
+p.x += (targetX - p.x) * 0.15;
+
+// BIKE TILT
+
+this.el.object3D.rotation.z =
+-(targetX - p.x) * 0.2;
+
+// ROAD MOVEMENT
+
+document.querySelectorAll('.road-line')
+.forEach(line => {
+
+let lp = line.object3D.position;
+
+lp.z += 0.3 * move;
+
+if(lp.z > 8) {
+lp.z = -35;
+}
+
+});
+
+// OBSTACLE MOVEMENT
+
+document.querySelectorAll('.obstacle')
+.forEach(obstacle => {
+
+let op = obstacle.object3D.position;
+
+op.z += 0.35 * move;
+
+if(Math.abs(op.z - p.z) < 1.1 &&
+   Math.abs(op.x - p.x) < 1.1) {
+
+this.endGame();
+
+}
+
+if(op.z > 10) {
+
+obstacle.parentNode.removeChild(obstacle);
+
+this.score++;
+
+document.querySelector('#score')
+.setAttribute('value', 'Score: ' + this.score);
+
+}
+
+});
+
+// CREATE OBSTACLES
+
+this.spawnTimer += delta;
+
+if(this.spawnTimer > 2000) {
+
+this.spawnObstacle();
+
+this.spawnTimer = 0;
+
+}
+
+// SPEED DISPLAY
+
+document.querySelector('#speed')
+.setAttribute('value', 'Speed: ' +
+Math.floor(60 + this.score * 2) + ' km/h');
+
+},
+
+spawnObstacle: function() {
+
+let lanes = [-2.5, 0, 2.5];
+
+let x = lanes[Math.floor(Math.random() * 3)];
+
+let obstacle = document.createElement('a-box');
+
+obstacle.setAttribute('class', 'obstacle');
+
+obstacle.setAttribute('position', `${x} 0.7 -35`);
+
+obstacle.setAttribute('width', '1.3');
+obstacle.setAttribute('height', '1.4');
+obstacle.setAttribute('depth', '1.3');
+
+obstacle.setAttribute('color', '#FF0000');
+
+this.el.sceneEl.appendChild(obstacle);
+
+},
+
+endGame: function() {
+
+this.gameOver = true;
+
+document.querySelector('#message')
+.setAttribute('value', 'GAME OVER!');
+
+document.querySelector('#restartText')
+.setAttribute('value', 'Press R to Restart');
+
+},
+
+restart: function() {
+
+document.querySelectorAll('.obstacle')
+.forEach(o => o.parentNode.removeChild(o));
+
+this.el.object3D.position.set(0, 0, 3);
+
+this.el.object3D.rotation.set(0, 0, 0);
+
+this.lane = 0;
+this.score = 0;
+this.spawnTimer = 0;
+this.gameOver = false;
+this.keys = {};
+
+document.querySelector('#score')
+.setAttribute('value', 'Score: 0');
+
+document.querySelector('#speed')
+.setAttribute('value', 'Speed: 60 km/h');
+
+document.querySelector('#message')
+.setAttribute('value', 'RACE START!');
+
+document.querySelector('#restartText')
+.setAttribute('value', '');
+
+}
+
+});
+
+
+// VR CONTROLLER
+
+AFRAME.registerComponent('bike-vr-control', {
+
+init: function() {
+
+this.lastMove = 0;
+
+this.el.addEventListener('thumbstickmoved', (e) => {
+
+if(Math.abs(e.detail.x) > 0.7 &&
+   Date.now() - this.lastMove > 400) {
+
+this.el.sceneEl.emit('steer-bike', {
+direction: e.detail.x > 0 ? 1 : -1
+});
+
+this.lastMove = Date.now();
+
+}
+
+});
+
+}
+
+});
+
+
+// RESTART BUTTON
+
+AFRAME.registerComponent('restart-button', {
+
+init: function() {
+
+this.el.addEventListener('click', () => {
+
+this.el.sceneEl.emit('restart-game');
+
+});
+
+}
+
+});
+
+</script>
+</head>
+
+<body>
+
+<a-scene background="color: #87CEEB"
+         cursor="rayOrigin: mouse">
+
+<a-sky color="#87CEEB"></a-sky>
+
+<!-- LIGHT -->
+
+<a-entity light="type: ambient; intensity: 0.8"></a-entity>
+
+<a-entity light="type: directional; intensity: 1"
+          position="2 5 5"></a-entity>
+
+<!-- CAMERA -->
+
+<a-entity id="rig" position="0 2.5 8">
+
+<a-entity camera
+          look-controls
+          position="0 0 0">
+</a-entity>
+
+<a-entity laser-controls="hand: left"
+          bike-vr-control>
+</a-entity>
+
+<a-entity laser-controls="hand: right"
+          bike-vr-control>
+</a-entity>
+
+</a-entity>
+
+<!-- GROUND -->
+
+<a-plane position="0 -0.2 -10"
+         rotation="-90 0 0"
+         width="30"
+         height="100"
+         color="#228B22">
+</a-plane>
+
+<!-- ROAD -->
+
+<a-plane position="0 0 -10"
+         rotation="-90 0 0"
+         width="9"
+         height="100"
+         color="#333333">
+</a-plane>
+
+<!-- ROAD BOUNDARIES -->
+
+<a-box position="-4.5 0.1 -10"
+       width="0.2" height="0.2"
+       depth="100" color="white"></a-box>
+
+<a-box position="4.5 0.1 -10"
+       width="0.2" height="0.2"
+       depth="100" color="white"></a-box>
+
+<!-- ROAD LINES -->
+
+<a-entity id="roadLines">
+
+<a-box class="road-line"
+       position="-1.5 0.03 -5"
+       width="0.08" height="0.04"
+       depth="2" color="white"></a-box>
+
+<a-box class="road-line"
+       position="-1.5 0.03 -15"
+       width="0.08" height="0.04"
+       depth="2" color="white"></a-box>
+
+<a-box class="road-line"
+       position="-1.5 0.03 -25"
+       width="0.08" height="0.04"
+       depth="2" color="white"></a-box>
+
+<a-box class="road-line"
+       position="1.5 0.03 -5"
+       width="0.08" height="0.04"
+       depth="2" color="white"></a-box>
+
+<a-box class="road-line"
+       position="1.5 0.03 -15"
+       width="0.08" height="0.04"
+       depth="2" color="white"></a-box>
+
+<a-box class="road-line"
+       position="1.5 0.03 -25"
+       width="0.08" height="0.04"
+       depth="2" color="white"></a-box>
+
+</a-entity>
+
+<!-- TREES -->
+
+<a-entity position="-7 0 -10">
+
+<a-cylinder position="0 1 0"
+            radius="0.3"
+            height="2"
+            color="#8B4513"></a-cylinder>
+
+<a-sphere position="0 2.5 0"
+          radius="1.3"
+          color="green"></a-sphere>
+
+</a-entity>
+
+<a-entity position="7 0 -20">
+
+<a-cylinder position="0 1 0"
+            radius="0.3"
+            height="2"
+            color="#8B4513"></a-cylinder>
+
+<a-sphere position="0 2.5 0"
+          radius="1.3"
+          color="green"></a-sphere>
+
+</a-entity>
+
+<!-- BIKE -->
+
+<a-entity id="bike"
+          position="0 0 3"
+          bike-control>
+
+<!-- BIKE BODY -->
+
+<a-box position="0 0.9 0"
+       width="0.5"
+       height="0.5"
+       depth="1.5"
+       color="red"></a-box>
+
+<!-- FRONT -->
+
+<a-box position="0 1.1 -0.6"
+       width="0.7"
+       height="0.3"
+       depth="0.5"
+       color="black"></a-box>
+
+<!-- SEAT -->
+
+<a-box position="0 1.3 0.3"
+       width="0.6"
+       height="0.2"
+       depth="0.6"
+       color="black"></a-box>
+
+<!-- FRONT WHEEL -->
+
+<a-cylinder position="0 0.4 -0.9"
+            rotation="90 0 0"
+            radius="0.4"
+            height="0.2"
+            color="black"></a-cylinder>
+
+<!-- BACK WHEEL -->
+
+<a-cylinder position="0 0.4 0.9"
+            rotation="90 0 0"
+            radius="0.4"
+            height="0.2"
+            color="black"></a-cylinder>
+
+<!-- HANDLE -->
+
+<a-cylinder position="0 1.5 -0.8"
+            rotation="0 0 90"
+            radius="0.05"
+            height="1"
+            color="silver"></a-cylinder>
+
+</a-entity>
+
+<!-- SCORE -->
+
+<a-text id="score"
+        value="Score: 0"
+        position="-3 4 -4"
+        color="black"
+        width="5"></a-text>
+
+<a-text id="speed"
+        value="Speed: 60 km/h"
+        position="1 4 -4"
+        color="blue"
+        width="5"></a-text>
+
+<a-text id="message"
+        value="BIKE RACING GAME"
+        position="-2 3 -4"
+        color="red"
+        width="7"></a-text>
+
+<a-text id="restartText"
+        value=""
+        position="-2 2.5 -4"
+        color="black"
+        width="6"></a-text>
+
+<!-- RESTART BUTTON -->
+
+<a-box position="3 1.5 -3"
+       width="1.5"
+       height="0.6"
+       depth="0.2"
+       color="green"
+       class="clickable"
+       restart-button></a-box>
+
+<a-text value="RESTART"
+        position="2.5 1.5 -2.85"
+        color="white"
+        width="3"></a-text>
+
+</a-scene>
+
+</body>
+</html>
